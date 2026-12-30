@@ -5,6 +5,8 @@ import NotFoundError from '../errors/not-found-error'
 import Order, { IOrder } from '../models/order'
 import Product, { IProduct } from '../models/product'
 import User from '../models/user'
+import escapeRegExp from '../utils/escapeRegExp'
+import normalizePagination from '../utils/normalizePagination'
 
 // eslint-disable-next-line max-len
 // GET /orders?page=2&limit=5&sort=totalAmount&order=desc&orderDateFrom=2024-07-01&orderDateTo=2024-08-01&status=delivering&totalAmountFrom=100&totalAmountTo=1000&search=%2B1
@@ -32,7 +34,7 @@ export const getOrders = async (
 
         if (status) {
             if (typeof status === 'object') {
-                Object.assign(filters, status)
+                throw new BadRequestError('Невалидный статус заказа')
             }
             if (typeof status === 'string') {
                 filters.status = status
@@ -89,8 +91,12 @@ export const getOrders = async (
             { $unwind: '$products' },
         ]
 
+        if (search !== undefined && (typeof search !== 'string' || search.length > 100)) {
+            throw new BadRequestError('Невалидный поисковый запрос')
+        }
+
         if (search) {
-            const searchRegex = new RegExp(search as string, 'i')
+            const searchRegex = new RegExp(escapeRegExp(search as string), 'i')
             const searchNumber = Number(search)
 
             const searchConditions: any[] = [{ 'products.title': searchRegex }]
@@ -110,14 +116,24 @@ export const getOrders = async (
 
         const sort: { [key: string]: any } = {}
 
+        const allowedSortFields = ['createdAt', 'orderNumber', 'status', 'totalAmount']
+
+        if (
+            typeof sortField !== 'string' ||
+            !allowedSortFields.includes(sortField) ||
+            (sortOrder !== 'asc' && sortOrder !== 'desc')
+        ) {
+            throw new BadRequestError('Невалидные параметры сортировки')
+        }
+
         if (sortField && sortOrder) {
             sort[sortField as string] = sortOrder === 'desc' ? -1 : 1
         }
 
         aggregatePipeline.push(
             { $sort: sort },
-            { $skip: (Number(page) - 1) * Number(limit) },
-            { $limit: Number(limit) },
+            { $skip: (normalizePagination(page, 1, 10000) - 1) * normalizePagination(limit, 10, 100) },
+            { $limit: normalizePagination(limit, 10, 100) },
             {
                 $group: {
                     _id: '$_id',
@@ -133,15 +149,15 @@ export const getOrders = async (
 
         const orders = await Order.aggregate(aggregatePipeline)
         const totalOrders = await Order.countDocuments(filters)
-        const totalPages = Math.ceil(totalOrders / Number(limit))
+        const totalPages = Math.ceil(totalOrders / normalizePagination(limit, 10, 100))
 
         res.status(200).json({
             orders,
             pagination: {
                 totalOrders,
                 totalPages,
-                currentPage: Number(page),
-                pageSize: Number(limit),
+                currentPage: normalizePagination(page, 1, 10000),
+                pageSize: normalizePagination(limit, 10, 100),
             },
         })
     } catch (error) {
@@ -158,8 +174,8 @@ export const getOrdersCurrentUser = async (
         const userId = res.locals.user._id
         const { search, page = 1, limit = 5 } = req.query
         const options = {
-            skip: (Number(page) - 1) * Number(limit),
-            limit: Number(limit),
+            skip: (normalizePagination(page, 1, 10000) - 1) * normalizePagination(limit, 5, 100),
+            limit: normalizePagination(limit, 5, 100),
         }
 
         const user = await User.findById(userId)
@@ -183,9 +199,13 @@ export const getOrdersCurrentUser = async (
 
         let orders = user.orders as unknown as IOrder[]
 
+        if (search !== undefined && (typeof search !== 'string' || search.length > 100)) {
+            throw new BadRequestError('Невалидный поисковый запрос')
+        }
+
         if (search) {
             // если не экранировать то получаем Invalid regular expression: /+1/i: Nothing to repeat
-            const searchRegex = new RegExp(search as string, 'i')
+            const searchRegex = new RegExp(escapeRegExp(search as string), 'i')
             const searchNumber = Number(search)
             const products = await Product.find({ title: searchRegex })
             const productIds = products.map((product) => product._id)
@@ -205,7 +225,7 @@ export const getOrdersCurrentUser = async (
         }
 
         const totalOrders = orders.length
-        const totalPages = Math.ceil(totalOrders / Number(limit))
+        const totalPages = Math.ceil(totalOrders / normalizePagination(limit, 5, 100))
 
         orders = orders.slice(options.skip, options.skip + options.limit)
 
@@ -214,8 +234,8 @@ export const getOrdersCurrentUser = async (
             pagination: {
                 totalOrders,
                 totalPages,
-                currentPage: Number(page),
-                pageSize: Number(limit),
+                currentPage: normalizePagination(page, 1, 10000),
+                pageSize: normalizePagination(limit, 5, 100),
             },
         })
     } catch (error) {

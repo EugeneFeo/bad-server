@@ -1,8 +1,11 @@
 import { NextFunction, Request, Response } from 'express'
 import { FilterQuery } from 'mongoose'
+import BadRequestError from '../errors/bad-request-error'
 import NotFoundError from '../errors/not-found-error'
 import Order from '../models/order'
 import User, { IUser } from '../models/user'
+import escapeRegExp from '../utils/escapeRegExp'
+import normalizePagination from '../utils/normalizePagination'
 
 // TODO: Добавить guard admin
 // eslint-disable-next-line max-len
@@ -91,8 +94,12 @@ export const getCustomers = async (
             }
         }
 
+        if (search !== undefined && (typeof search !== 'string' || search.length > 100)) {
+            throw new BadRequestError('Невалидный поисковый запрос')
+        }
+
         if (search) {
-            const searchRegex = new RegExp(search as string, 'i')
+            const searchRegex = new RegExp(escapeRegExp(search as string), 'i')
             const orders = await Order.find(
                 {
                     $or: [{ deliveryAddress: searchRegex }],
@@ -110,14 +117,24 @@ export const getCustomers = async (
 
         const sort: { [key: string]: any } = {}
 
+        const allowedSortFields = ['createdAt', 'name', 'email', 'lastOrderDate', 'totalAmount', 'orderCount']
+
+        if (
+            typeof sortField !== 'string' ||
+            !allowedSortFields.includes(sortField) ||
+            (sortOrder !== 'asc' && sortOrder !== 'desc')
+        ) {
+            throw new BadRequestError('Невалидные параметры сортировки')
+        }
+
         if (sortField && sortOrder) {
             sort[sortField as string] = sortOrder === 'desc' ? -1 : 1
         }
 
         const options = {
             sort,
-            skip: (Number(page) - 1) * Number(limit),
-            limit: Number(limit),
+            skip: (normalizePagination(page, 1, 10000) - 1) * normalizePagination(limit, 10, 100),
+            limit: normalizePagination(limit, 10, 100),
         }
 
         const users = await User.find(filters, null, options).populate([
@@ -137,15 +154,15 @@ export const getCustomers = async (
         ])
 
         const totalUsers = await User.countDocuments(filters)
-        const totalPages = Math.ceil(totalUsers / Number(limit))
+        const totalPages = Math.ceil(totalUsers / normalizePagination(limit, 10, 100))
 
         res.status(200).json({
             customers: users,
             pagination: {
                 totalUsers,
                 totalPages,
-                currentPage: Number(page),
-                pageSize: Number(limit),
+                currentPage: normalizePagination(page, 1, 10000),
+                pageSize: normalizePagination(limit, 10, 100),
             },
         })
     } catch (error) {
