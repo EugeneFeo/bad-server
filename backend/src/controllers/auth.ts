@@ -110,6 +110,10 @@ const deleteRefreshTokenInUser = async (
         .update(rfTkn)
         .digest('hex')
 
+    if (user.tokens.some((tokenObj) => tokenObj.token === rTknHash) === false) {
+        throw new UnauthorizedError('Не валидный токен')
+    }
+
     user.tokens = user.tokens.filter((tokenObj) => tokenObj.token !== rTknHash)
 
     await user.save()
@@ -193,6 +197,7 @@ const updateCurrentUser = async (
     const userId = res.locals.user._id
     try {
         const updatedUser = await User.findByIdAndUpdate(userId, req.body, {
+            runValidators: true,
             new: true,
         }).orFail(
             () =>

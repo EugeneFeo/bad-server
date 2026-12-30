@@ -154,6 +154,7 @@ userSchema.methods.generateRefreshToken =
             REFRESH_TOKEN.secret,
             {
                 expiresIn: REFRESH_TOKEN.expiry,
+                jwtid: crypto.randomUUID(),
                 subject: user.id.toString(),
             }
         )
