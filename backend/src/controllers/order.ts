@@ -1,3 +1,4 @@
+import sanitizeHtml from 'sanitize-html'
 import { NextFunction, Request, Response } from 'express'
 import { FilterQuery, Error as MongooseError, Types } from 'mongoose'
 import BadRequestError from '../errors/bad-request-error'
@@ -335,7 +336,7 @@ export const createOrder = async (
             payment,
             phone,
             email,
-            comment,
+            comment: sanitizeHtml(comment || ''),
             customer: userId,
             deliveryAddress: address,
         })
