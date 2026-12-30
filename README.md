@@ -23,3 +23,7 @@ docker compose up -d --build
 Откройте каталог на http://localhost/. Вход доступен на http://localhost/login/, админка — на http://localhost/admin/. Учебные учётные записи описаны в [инструкции к данным](.dump/README.md).
 
 Если порт 80 занят, задайте другой, например `BAD_SERVER_HTTP_PORT=18018 docker compose up -d`, и откройте http://localhost:18018/.
+
+## Репозиторий
+
+https://github.com/EugeneFeo/bad-server
